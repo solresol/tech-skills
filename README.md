@@ -71,21 +71,23 @@ That will run `uv run ask_openai_bulk.py --stop-after 50`,
 `uv run fetch_all_sectors.py --stop-after 500 --progress` to gradually
 populate the sector table.
 
-The OpenAI submitters also enforce `--max-batch-prompt-tokens`, which defaults
-to 500,000 estimated `gpt-5.6-luna` prompt tokens per submitted batch. The
-`--stop-after` value is only a row-count ceiling; the token budget may stop a
-batch earlier.
+The morning cron defaults to 1,000,000 estimated `gpt-5.6-luna` prompt tokens
+per batch. Override it with `OPENAI_MAX_BATCH_PROMPT_TOKENS`. The submitters
+default to 500,000 when invoked directly. The token budget can stop a batch
+before the `--stop-after` row limit.
 
 
-12. See how the batches are going with `uv run batchcheck.py`
+12. Schedule `hourlycron.sh` to check and retrieve batches.
 
-Maybe that should be an hourly cron or something
+13. Schedule `eveningcron.sh` to retrieve any remaining batches, refresh stock
+prices and analysis, and generate and publish the boards website.
 
-13. Schedule `evenincron.sh`
-
-That will download the results with `uv run batchfetch.py --report-costs`
-and then run `uv run boards_website_generator.py` and `rsync` it to
-merah
+The three jobs post run status, timings, and available batch counts and costs
+to [#tech-skills](https://app.slack.com/archives/C0CGW5MU136). Set the
+channel's incoming webhook in `~/.config/techskills/slack-webhook` on the
+cron host with mode `0600`. The scripts keep full output under `logs/` and
+emit a single cron-mail line with the log path if Slack delivery fails. An
+hourly check with no completed work stays quiet.
 
 ----------------------------------------------------------------------
 

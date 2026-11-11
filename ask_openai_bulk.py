@@ -320,6 +320,7 @@ if write_cursor.rowcount != 1:
     sys.exit(f"Unexpectedly updated {write_cursor.rowcount} rows when we set the openai_batch id to {result.id} for batch {batch_id}")
 
 conn.commit()
+print(f"Submitted skills batch {batch_id} using {OPENAI_BATCH_MODEL}.")
 
 if args.batch_id_save_file:
     with open(args.batch_id_save_file, 'w') as bisf:

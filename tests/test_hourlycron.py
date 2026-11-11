@@ -13,11 +13,12 @@ SUCCESS = "Hourly batch check fetched completed batches successfully"
 
 
 class HourlyCronTests(unittest.TestCase):
-    def run_cron(self, batchcheck_status=0, batchfetch_status=0):
+    def run_cron(self, batchcheck_status=0, batchfetch_status=0, slack_status=0):
         with tempfile.TemporaryDirectory(prefix="tech-skills-hourlycron-") as directory:
             root = Path(directory)
             script = root / "hourlycron.sh"
             shutil.copy2(SCRIPT, script)
+            shutil.copy2(SCRIPT.with_name("cron_reporting.sh"), root)
             home = root / "home"
             bin_dir = home / ".local" / "bin"
             bin_dir.mkdir(parents=True)
@@ -42,6 +43,13 @@ class HourlyCronTests(unittest.TestCase):
                 "echo mock-head\n"
             )
             git.chmod(0o755)
+            python = bin_dir / "python3"
+            python.write_text(
+                "#!/bin/bash\n"
+                'echo "mock Slack report: $2 exit=$4"\n'
+                'exit "$MOCK_SLACK_STATUS"\n'
+            )
+            python.chmod(0o755)
             env = dict(
                 os.environ,
                 HOME=str(home),
@@ -49,6 +57,7 @@ class HourlyCronTests(unittest.TestCase):
                 MOCK_UV_CALLS=str(calls),
                 MOCK_BATCHCHECK_STATUS=str(batchcheck_status),
                 MOCK_BATCHFETCH_STATUS=str(batchfetch_status),
+                MOCK_SLACK_STATUS=str(slack_status),
             )
             result = subprocess.run(
                 ["bash", str(script)],
@@ -61,23 +70,14 @@ class HourlyCronTests(unittest.TestCase):
             log = (root / "logs" / "hourlycron_latest.log").read_text()
             return result, calls.read_text().splitlines(), log
 
-    def assert_alert(self, result, log, message):
-        self.assertEqual(result.stderr, "")
-        self.assertRegex(
-            result.stdout,
-            r"^\[[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\] "
-            + message
-            + r"\n$",
-        )
-        self.assertIn(message, log)
-
-    def test_completed_batches_are_logged_without_email_output(self):
+    def test_completed_batches_are_reported_to_slack_without_email_output(self):
         result, calls, log = self.run_cron()
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertEqual(result.stderr, "")
         self.assertEqual(calls, ["run batchcheck.py", "run batchfetch.py --show-costs"])
         self.assertIn(SUCCESS, log)
+        self.assertIn("mock Slack report: hourlycron exit=0", log)
         self.assertIn("mock uv stdout: run batchcheck.py", log)
         self.assertIn("mock uv stderr: run batchfetch.py --show-costs", log)
 
@@ -88,13 +88,15 @@ class HourlyCronTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(calls, ["run batchcheck.py"])
         self.assertIn("Hourly batch check found no completed batches; exiting quietly", log)
+        self.assertNotIn("mock Slack report", log)
         self.assertNotIn(SUCCESS, log)
 
     def test_batchcheck_failure_preserves_exit_status_and_alert(self):
         result, calls, log = self.run_cron(batchcheck_status=7)
         self.assertEqual(result.returncode, 7)
         self.assertEqual(calls, ["run batchcheck.py"])
-        self.assert_alert(result, log, "Hourly batch check encountered an error")
+        self.assertEqual(result.stderr, "")
+        self.assertIn("mock Slack report: hourlycron exit=7", log)
         self.assertIn("FAILURE uv run batchcheck.py (exit 7,", log)
         self.assertNotIn(SUCCESS, log)
 
@@ -102,9 +104,20 @@ class HourlyCronTests(unittest.TestCase):
         result, calls, log = self.run_cron(batchfetch_status=11)
         self.assertEqual(result.returncode, 11)
         self.assertEqual(calls, ["run batchcheck.py", "run batchfetch.py --show-costs"])
-        self.assert_alert(result, log, "Hourly batch check failed during batchfetch step")
-        self.assertIn("FAILURE uv run batchfetch.py --show-costs (exit 11,", log)
+        self.assertEqual(result.stderr, "")
+        self.assertIn("mock Slack report: hourlycron exit=11", log)
+        self.assertIn("FAILURE uv run batchfetch.py (exit 11,", log)
         self.assertNotIn(SUCCESS, log)
+
+    def test_slack_failure_emails_only_the_log_pointer(self):
+        result, _, log = self.run_cron(batchfetch_status=11, slack_status=1)
+        self.assertEqual(result.returncode, 11)
+        self.assertEqual(result.stdout, "")
+        self.assertRegex(
+            result.stderr,
+            r"^Tech Skills hourlycron exited 11\. Slack delivery failed\. See .*\.log on .*\.\n$",
+        )
+        self.assertIn("mock Slack report: hourlycron exit=11", log)
 
 
 if __name__ == "__main__":

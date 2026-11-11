@@ -50,13 +50,19 @@ cursor = conn.cursor()
 lookup_cursor = conn.cursor()
 update_cursor = conn.cursor()
 
-cursor.execute("select id, openai_batch_id from director_extract_batches where when_sent is not null and when_retrieved is null")
+cursor.execute("""
+    select id, openai_batch_id from director_extract_batches
+    where when_sent is not null and when_retrieved is null
+    order by id
+""")
 
 total_prompt_tokens = 0
 total_completion_tokens = 0
 total_failed_records = 0
 total_released_for_retry = 0
 retrieved_batch_count = 0
+stored_skills_count = 0
+stored_compensation_count = 0
 failure_examples = []
 
 update_cursor.execute("begin transaction")
@@ -180,9 +186,54 @@ def format_record_context(error):
         return " (" + ", ".join(context) + ")"
     return ""
 
+
+def store_compensation(url, directors):
+    for director in directors:
+        update_cursor.execute(
+            """
+            INSERT INTO director_details
+                (url, name, age, role, gender, compensation, source_excerpt)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """,
+            [
+                url,
+                director["name"],
+                director.get("age"),
+                director.get("role"),
+                director.get("gender"),
+                director.get("compensation"),
+                director.get("source_excerpt"),
+            ],
+        )
+        director_id = update_cursor.fetchone()[0]
+        for committee in director.get("committees") or []:
+            if committee:
+                update_cursor.execute(
+                    """
+                    INSERT INTO director_committees (director_id, committee_name)
+                    VALUES (%s, %s)
+                    ON CONFLICT (director_id, committee_name) DO NOTHING
+                    """,
+                    [director_id, committee],
+                )
+
+    update_cursor.execute(
+        "UPDATE director_compensation SET processed = TRUE WHERE url = %s",
+        [url],
+    )
+
+
 for local_batch_id, openai_batch_id in cursor:
     openai_result = client.batches.retrieve(openai_batch_id)
     if openai_result.status not in TERMINAL_BATCH_STATUSES:
+        continue
+    update_cursor.execute(
+        "SELECT when_retrieved FROM director_extract_batches WHERE id = %s FOR UPDATE",
+        [local_batch_id],
+    )
+    batch = update_cursor.fetchone()
+    if batch is None or batch[0] is not None:
         continue
     batch_failed_records = 0
     batch_released_for_retry = 0
@@ -325,10 +376,23 @@ for local_batch_id, openai_batch_id in cursor:
         completion_tokens = usage.get('completion_tokens', 0)
 
         # Extract the tool call arguments
+        lookup_cursor.execute(
+            "SELECT processed FROM director_compensation WHERE batch_id = %s AND url = %s",
+            [local_batch_id, url],
+        )
+        compensation_row = lookup_cursor.fetchone()
         try:
             arguments = extract_tool_arguments(record)
             # Clean the arguments before storing
             arguments = clean_json_for_postgres(arguments)
+            if compensation_row is not None:
+                directors = arguments.get("directors") if isinstance(arguments, dict) else None
+                if not isinstance(directors, list) or any(
+                    not isinstance(director, dict) or not director.get("name")
+                    or "compensation" not in director
+                    for director in directors
+                ):
+                    raise RetryableBatchRecordError("invalid director compensation data")
         except RetryableBatchRecordError as exc:
             released = release_url_for_retry(local_batch_id, url)
             batch_failed_records += 1
@@ -348,16 +412,24 @@ for local_batch_id, openai_batch_id in cursor:
             )
             continue
             
-        # Update the files table with the analysis results
-        update_cursor.execute("""
-             INSERT INTO director_extraction_raw (cikcode, accessionNumber, response, prompt_tokens, completion_tokens)
-                         VALUES (%s, %s, %s, %s, %s)
-                  ON CONFLICT (cikcode, accessionNumber)
-                 DO UPDATE SET
-                       response = excluded.response,
-                       prompt_tokens = excluded.prompt_tokens,
-                       completion_tokens = excluded.completion_tokens
-        """, [cikcode, accession_number, json.dumps(arguments), prompt_tokens, completion_tokens])
+        if compensation_row is not None:
+            if not compensation_row[0]:
+                store_compensation(url, directors)
+                stored_compensation_count += 1
+        else:
+            update_cursor.execute(
+                """
+                INSERT INTO director_extraction_raw
+                    (cikcode, accessionNumber, response, prompt_tokens, completion_tokens)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (cikcode, accessionNumber) DO UPDATE SET
+                    response = excluded.response,
+                    prompt_tokens = excluded.prompt_tokens,
+                    completion_tokens = excluded.completion_tokens
+                """,
+                [cikcode, accession_number, json.dumps(arguments), prompt_tokens, completion_tokens],
+            )
+            stored_skills_count += 1
         
         total_prompt_tokens += prompt_tokens
         total_completion_tokens += completion_tokens
@@ -380,6 +452,10 @@ for local_batch_id, openai_batch_id in cursor:
 conn.commit()
 
 if args.show_costs:
+    print(
+        f"Retrieved {retrieved_batch_count} batch(es), stored skills for "
+        f"{stored_skills_count} filing(s) and compensation for {stored_compensation_count} filing(s)."
+    )
     print(f"Prompt tokens:     {total_prompt_tokens}")
     print(f"Completion tokens: {total_completion_tokens}")
     cost = calculate_batch_cost(total_prompt_tokens, total_completion_tokens)
