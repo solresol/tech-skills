@@ -66,15 +66,16 @@ done
 
 11.  Schedule `morningcron.sh`
 
-That will run `uv run ask_openai_bulk.py --stop-after 50`,
-`uv run extract_director_compensation.py --stop-after 50` and
+That will run `uv run ask_openai_bulk.py --stop-after 100`,
+`uv run extract_director_compensation.py --stop-after 100` and
 `uv run fetch_all_sectors.py --stop-after 500 --progress` to gradually
 populate the sector table.
 
-The morning cron defaults to 1,000,000 estimated `gpt-5.6-luna` prompt tokens
+The morning cron defaults to 2,000,000 estimated `gpt-6-luna` prompt tokens
 per batch. Override it with `OPENAI_MAX_BATCH_PROMPT_TOKENS`. The submitters
-default to 500,000 when invoked directly. The token budget can stop a batch
-before the `--stop-after` row limit.
+default to 500,000 when invoked directly. Each request is capped at 900,000
+estimated prompt tokens. Both submitters start with the most recent cached
+filings and can stop a batch before the `--stop-after` row limit.
 
 
 12. Schedule `hourlycron.sh` to check and retrieve batches.
@@ -82,7 +83,14 @@ before the `--stop-after` row limit.
 13. Schedule `eveningcron.sh` to retrieve any remaining batches, refresh stock
 prices and analysis, and generate and publish the boards website.
 
-The three jobs post run status, timings, and available batch counts and costs
+14. Schedule `filingscron.sh --since YYYY-MM-DD` daily. Use the snapshot's
+last filing date as the start date. The job discovers newer DEF 14A filings
+for listed issuers from EDGAR indexes, imports their metadata, and caches
+their primary documents for extraction. Each run attempts up to 250 filings
+per stage, newest first. It resumes the backlog on subsequent runs. For the
+production snapshot, use `--since 2025-04-08`.
+
+The jobs post run status, timings, and available filing and batch counts
 to [#tech-skills](https://app.slack.com/archives/C0CGW5MU136). Set the
 channel's incoming webhook in `~/.config/techskills/slack-webhook` on the
 cron host with mode `0600`. The scripts keep full output under `logs/` and

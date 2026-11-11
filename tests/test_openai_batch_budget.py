@@ -65,7 +65,10 @@ def test_estimate_request_prompt_tokens_scales_with_content():
 
 
 def test_calculate_batch_cost_uses_current_luna_batch_rates():
-    assert calculate_batch_cost(1_000_000, 1_000_000) == pytest.approx(0.70)
+    assert calculate_batch_cost(100_000, 10_000) == pytest.approx(0.0075)
+    assert calculate_batch_cost(300_000, 10_000) == pytest.approx(0.03375)
+    assert calculate_batch_cost(100_000, 10_000, "gpt-5.6-luna") == pytest.approx(0.016)
+    assert calculate_batch_cost(100_000, 10_000, "unknown") is None
 
 
 def test_validate_batch_requests_accepts_expected_model_and_budget(tmp_path):

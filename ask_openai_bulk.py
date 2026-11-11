@@ -11,6 +11,7 @@ import tempfile
 import json
 from openai_batch_budget import (
     DEFAULT_MAX_BATCH_PROMPT_TOKENS,
+    MAX_REQUEST_PROMPT_TOKENS,
     OPENAI_BATCH_MODEL,
     OPENAI_BATCH_REASONING_EFFORT,
     estimate_request_prompt_tokens,
@@ -60,9 +61,8 @@ if args.verbose:
 
 # Create output file if not specified
 if args.batch_file is None:
-    tf = tempfile.NamedTemporaryFile(delete=False, mode='w', suffix='.jsonl')
+    tf = tempfile.NamedTemporaryFile(mode='w', suffix='.jsonl')
     args.batch_file = tf.name
-    tf.close()
 else:
     with open(args.batch_file, 'w') as f:
         # reset it to zero
@@ -90,7 +90,7 @@ query = """
 select cikcode, accessionnumber, content, encoding, content_type, url from
  html_doc_cache join filings on (document_storage_url = url)
  where url not in (select url from director_extractions) 
-""" + constraints + " order by cikcode, accessionnumber"
+""" + constraints + " order by filingdate desc, cikcode, accessionnumber"
 
 if args.stop_after is not None:
     query += f" limit {args.stop_after}"
@@ -150,6 +150,7 @@ else:
 
 batch_request_count = 0
 estimated_prompt_tokens = 0
+request_limit = min(args.max_batch_prompt_tokens, MAX_REQUEST_PROMPT_TOKENS)
 
 for cikcode, accession_number, content, encoding, content_type, url in iterator:
     logging.info(f"Processing {cikcode=}, {accession_number=}")
@@ -236,10 +237,10 @@ For each director, clearly state:
     }
 
     request_tokens = estimate_request_prompt_tokens(batch_text)
-    if request_tokens > args.max_batch_prompt_tokens:
+    if request_tokens > request_limit:
         sys.stderr.write(
             f"Skipping {url}: estimated prompt tokens {request_tokens:,} exceed "
-            f"batch limit {args.max_batch_prompt_tokens:,}\n"
+            f"per-request limit {request_limit:,}\n"
         )
         continue
     if (

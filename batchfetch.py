@@ -58,6 +58,8 @@ cursor.execute("""
 
 total_prompt_tokens = 0
 total_completion_tokens = 0
+total_cost = 0.0
+unknown_cost_count = 0
 total_failed_records = 0
 total_released_for_retry = 0
 retrieved_batch_count = 0
@@ -433,6 +435,11 @@ for local_batch_id, openai_batch_id in cursor:
         
         total_prompt_tokens += prompt_tokens
         total_completion_tokens += completion_tokens
+        cost = calculate_batch_cost(prompt_tokens, completion_tokens, body.get("model"))
+        if cost is None:
+            unknown_cost_count += 1
+        else:
+            total_cost += cost
     
     # Mark the batch as retrieved
     update_cursor.execute("update director_extract_batches set when_retrieved = current_timestamp where id = %s", [local_batch_id])
@@ -458,8 +465,9 @@ if args.show_costs:
     )
     print(f"Prompt tokens:     {total_prompt_tokens}")
     print(f"Completion tokens: {total_completion_tokens}")
-    cost = calculate_batch_cost(total_prompt_tokens, total_completion_tokens)
-    print(f"Cost (USD):        {cost:.2f}")
+    print(f"Cost (USD):        {total_cost:.2f}")
+    if unknown_cost_count:
+        print(f"Cost excluded {unknown_cost_count} response(s) without known pricing.")
 
 cursor.execute("refresh materialized view director_mentions")
 conn.commit()

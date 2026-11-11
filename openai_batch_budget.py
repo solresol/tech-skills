@@ -4,10 +4,15 @@ import os
 import tiktoken
 
 
-OPENAI_BATCH_MODEL = "gpt-5.6-luna"
+OPENAI_BATCH_MODEL = "gpt-6-luna"
 OPENAI_BATCH_REASONING_EFFORT = "none"
-OPENAI_BATCH_INPUT_PRICE_PER_MILLION = 0.10
-OPENAI_BATCH_OUTPUT_PRICE_PER_MILLION = 0.60
+BATCH_PRICES = {
+    "gpt-6-luna": (0.05, 0.25),
+    "gpt-5.6-luna": (0.10, 0.60),
+}
+LONG_CONTEXT_THRESHOLD = 272_000
+# Leave room for completion tokens within the model's context window.
+MAX_REQUEST_PROMPT_TOKENS = 900_000
 DEFAULT_MAX_BATCH_PROMPT_TOKENS = int(
     os.environ.get("OPENAI_MAX_BATCH_PROMPT_TOKENS", "500000")
 )
@@ -15,10 +20,16 @@ TOKENIZER_FALLBACK = "o200k_base"
 TOKEN_ESTIMATE_PADDING = 512
 
 
-def calculate_batch_cost(prompt_tokens, completion_tokens):
+def calculate_batch_cost(prompt_tokens, completion_tokens, model=OPENAI_BATCH_MODEL):
+    rates = BATCH_PRICES.get(model)
+    if rates is None:
+        return None
+    input_rate, output_rate = rates
+    if prompt_tokens > LONG_CONTEXT_THRESHOLD:
+        input_rate *= 2
+        output_rate *= 1.5
     return (
-        prompt_tokens * OPENAI_BATCH_INPUT_PRICE_PER_MILLION
-        + completion_tokens * OPENAI_BATCH_OUTPUT_PRICE_PER_MILLION
+        prompt_tokens * input_rate + completion_tokens * output_rate
     ) / 1_000_000
 
 
@@ -56,6 +67,7 @@ def validate_batch_requests(
     problems = []
     estimated_prompt_tokens = 0
     request_count = 0
+    request_limit = min(max_batch_prompt_tokens, MAX_REQUEST_PROMPT_TOKENS)
 
     with open(batch_file_path) as batch_file:
         for line_number, line in enumerate(batch_file, start=1):
@@ -109,10 +121,10 @@ def validate_batch_requests(
             request_count += 1
             estimated_prompt_tokens += request_tokens
 
-            if request_tokens > max_batch_prompt_tokens:
+            if request_tokens > request_limit:
                 problems.append(
                     f"Line {line_number}: estimated prompt tokens {request_tokens:,}"
-                    f" exceed the batch limit {max_batch_prompt_tokens:,} for"
+                    f" exceed the per-request limit {request_limit:,} for"
                     f" custom_id {payload.get('custom_id')!r}."
                 )
 

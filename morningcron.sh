@@ -13,9 +13,9 @@ FAILED=0
 # We might as well use the latest version
 run_step "git pull" git pull --ff-only -q || FAILED=1
 
-export OPENAI_MAX_BATCH_PROMPT_TOKENS="${OPENAI_MAX_BATCH_PROMPT_TOKENS:-1000000}"
+export OPENAI_MAX_BATCH_PROMPT_TOKENS="${OPENAI_MAX_BATCH_PROMPT_TOKENS:-2000000}"
 
-ASK_OPENAI_ARGS=(--stop-after 50)
+ASK_OPENAI_ARGS=(--stop-after 100)
 if [ -n "${ASK_OPENAI_BULK_EXTRA_ARGS:-}" ]; then
     # shellcheck disable=SC2206
     ASK_OPENAI_ARGS+=( ${ASK_OPENAI_BULK_EXTRA_ARGS} )
@@ -24,7 +24,7 @@ fi
 # This is the core of it
 run_step "uv run ask_openai_bulk.py" uv run ask_openai_bulk.py "${ASK_OPENAI_ARGS[@]}" || FAILED=1
 
-run_step "uv run extract_director_compensation.py" uv run extract_director_compensation.py --stop-after 50 || FAILED=1
+run_step "uv run extract_director_compensation.py" uv run extract_director_compensation.py --stop-after 100 || FAILED=1
 
 # Because sector information fails pretty regularly, I often
 # ask codex to populate the mistakes manually. Why I don't

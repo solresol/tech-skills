@@ -44,6 +44,8 @@ cursor.execute("select id, openai_batch_id from director_extract_batches where w
 
 total_prompt_tokens = 0
 total_completion_tokens = 0
+total_cost = 0.0
+unknown_cost_count = 0
 
 # If we're just marking a batch as complete, do that and exit
 if args.mark_batch_complete:
@@ -225,6 +227,11 @@ for local_batch_id, openai_batch_id in cursor:
                 
                 total_prompt_tokens += prompt_tokens
                 total_completion_tokens += completion_tokens
+                cost = calculate_batch_cost(prompt_tokens, completion_tokens, body.get("model"))
+                if cost is None:
+                    unknown_cost_count += 1
+                else:
+                    total_cost += cost
                 
             except RetryableBatchRecordError as exc:
                 released = release_url_for_retry(local_batch_id, url)
@@ -261,8 +268,9 @@ except Exception as e:
 if args.show_costs:
     print(f"Prompt tokens:     {total_prompt_tokens}")
     print(f"Completion tokens: {total_completion_tokens}")
-    cost = calculate_batch_cost(total_prompt_tokens, total_completion_tokens)
-    print(f"Cost (USD):        {cost:.2f}")
+    print(f"Cost (USD):        {total_cost:.2f}")
+    if unknown_cost_count:
+        print(f"Cost excluded {unknown_cost_count} response(s) without known pricing.")
 
 # No need to create or replace views in this script - that should be done in schema management scripts
 conn.commit()

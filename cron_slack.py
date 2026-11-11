@@ -18,6 +18,7 @@ JOB_NAMES = {
     "morningcron": "morning pipeline",
     "hourlycron": "batch retrieval",
     "eveningcron": "evening pipeline",
+    "filingscron": "EDGAR filings refresh",
 }
 REPORT_LINE = re.compile(
     r"\[[0-9TZ:-]+\] ((?:SUCCESS|FAILURE) [a-z0-9_. -]+ "
@@ -31,6 +32,10 @@ REPORT_LINE = re.compile(
     r"|(Retrieved \d+ batch\(es\), stored skills for \d+ filing\(s\) "
     r"and compensation for \d+ filing\(s\)\.)"
     r"|(Processed \d+ URLs successfully|Failed to process \d+ URLs)"
+    r"|(Cost excluded \d+ response\(s\) without known pricing\.)"
+    r"|(EDGAR index \d{4} Q[1-4]: \d+ missing, \d+ imported\.)"
+    r"|(EDGAR refresh: \d+ filings imported, \d+ documents cached, \d+ unresolved\.)"
+    r"|(EDGAR latest cached filing: \d{4}-\d{2}-\d{2}\.)"
 )
 SECTOR_FAILURE = re.compile(r"ERROR:root:Failed to fetch sector for ([A-Z0-9.^=-]+):")
 
