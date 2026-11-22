@@ -73,8 +73,10 @@ observation is oldest. The one-second delay is applied between Yahoo requests,
 not after the final request.
 
 On `raksasa`, this command is run daily at 06:30 Australia/Sydney time by the
-`techskills` user crontab. The wrapper uses a non-blocking lock to prevent
-overlapping runs and retains timestamped logs for 90 days under
+`techskills` user crontab via `researchcron.sh opendirector_prices`, which
+reports the outcome to [#tech-skills](https://app.slack.com/archives/C0CGW5MU136).
+The price job uses a non-blocking lock to prevent overlapping runs and
+retains timestamped logs for 90 days under
 `/home/techskills/jobs/opendirector_prices/logs`.
 
 ## Academic-use policy

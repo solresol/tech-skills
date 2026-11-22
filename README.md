@@ -90,6 +90,14 @@ their primary documents for extraction. Each run attempts up to 250 filings
 per stage, newest first. It resumes the backlog on subsequent runs. For the
 production snapshot, use `--since 2025-04-08`.
 
+On `raksasa`, invoke the separately deployed price and board-research
+jobs through the same reporter in the `techskills` crontab:
+
+```cron
+30 6 * * * /home/techskills/tech-skills/researchcron.sh opendirector_prices
+15 5 * * 1 /home/techskills/tech-skills/researchcron.sh board_research_ml
+```
+
 The jobs post run status, timings, and available filing and batch counts
 to [#tech-skills](https://app.slack.com/archives/C0CGW5MU136). Set the
 channel's incoming webhook in `~/.config/techskills/slack-webhook` on the
