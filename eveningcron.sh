@@ -13,15 +13,23 @@ FAILED=0
 run_step "uv run batchfetch.py --show-costs" uv run batchfetch.py --show-costs || FAILED=1
 run_step "uv run fetch_prices_for_director_filings.py --stop-after 200" uv run fetch_prices_for_director_filings.py --stop-after 200 || FAILED=1
 run_step "uv run board_stock_analysis.py" uv run board_stock_analysis.py || FAILED=1
-run_step "uv run boards_website_generator.py" uv run boards_website_generator.py || FAILED=1
-run_step "rsync boards-website" rsync -a boards-website/ merah:/var/www/vhosts/boards.industrial-linguistics.com/htdocs/ || FAILED=1
+if run_step "uv run boards_website_generator.py" uv run boards_website_generator.py; then
+    run_step "rsync boards-website" rsync -a boards-website/ merah:/var/www/vhosts/boards.industrial-linguistics.com/htdocs/ || FAILED=1
+else
+    echo "Website publish skipped after generator failure; old output is not safe to upload."
+    FAILED=1
+fi
 
 weekday="$(date +%u)"
 if [ "${weekday}" -eq 7 ]; then
     log "Sunday detected; generating and uploading database dump"
-    run_step "uv run make_minified_dump.py" uv run make_minified_dump.py || FAILED=1
-    run_step "gzip techskills.sql" gzip -9 -f techskills.sql || FAILED=1
-    run_step "rsync techskills.sql.gz" rsync -a techskills.sql.gz merah:/var/www/vhosts/datadumps.ifost.org.au/htdocs/tech-skills/techskills.sql.gz || FAILED=1
+    if run_step "uv run make_minified_dump.py" uv run make_minified_dump.py &&
+       run_step "gzip techskills.sql" gzip -9 -f techskills.sql; then
+        run_step "rsync techskills.sql.gz" rsync -a techskills.sql.gz merah:/var/www/vhosts/datadumps.ifost.org.au/htdocs/tech-skills/techskills.sql.gz || FAILED=1
+    else
+        echo "Public archive upload skipped after export or compression failure."
+        FAILED=1
+    fi
 else
     log "Weekday ${weekday}; skipping database dump"
 fi

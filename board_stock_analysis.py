@@ -107,6 +107,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 def generate_stock_analysis(
     database_config: str = "db.conf",
     output_file: str = "boards-website/analysis.html",
+    *, public_only: bool = False,
 ) -> str:
     """Generate the stock-growth analysis page and return the output path."""
 
@@ -124,12 +125,13 @@ def generate_stock_analysis(
     host = dbinfo["hostname"]
     port = dbinfo.get("port", 5432)
 
-    query = """
+    mention_relation = "board_publication.public_mentions" if public_only else "director_mentions"
+    query = f"""
         WITH board_counts AS (
             SELECT cikcode, accessionnumber,
                    COUNT(DISTINCT director_name) AS director_count,
                    SUM(CASE WHEN software_background THEN 1 ELSE 0 END) AS software_count
-              FROM director_mentions
+              FROM {mention_relation}
              GROUP BY cikcode, accessionnumber
         ),
         filing_prices AS (

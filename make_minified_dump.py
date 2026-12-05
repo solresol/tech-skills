@@ -52,6 +52,17 @@ def main():
     dst_host = dst.get("hostname", "localhost")
     dst_port = dst.get("port", "5432")
 
+    # This administrative snapshot contains all extraction rows and is not
+    # safe for public distribution once any identity is under review.
+    check = subprocess.run(
+        ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-h", src_host,
+         "-p", str(src_port), "-U", src["user"], "-d", src["dbname"],
+         "-c", "SELECT count(*) FROM board_publication.reviewed_names;"],
+        check=True, env=src_env, text=True, capture_output=True,
+    )
+    if check.stdout.strip() != "0":
+        raise SystemExit("Public full-database archive disabled: identity review requires a sanitized export.")
+
     # 1. drop any existing destination database
     subprocess.run([
         "dropdb",
@@ -76,6 +87,7 @@ def main():
         "pg_dump",
         "--no-owner",
         "--no-privileges",
+        "--exclude-schema=board_publication",
         "-h", src_host,
         "-p", str(src_port),
         "-U", src["user"],

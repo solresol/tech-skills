@@ -826,14 +826,14 @@ def fetch_data(conn):
         percent_complete = 100.0
     
     # Query to get percentage of directors with software background
-    cursor.execute("select avg(cast(software_background as int))*100.0 from director_mentions")
+    cursor.execute("select avg(cast(software_background as int))*100.0 from board_publication.public_mentions")
     row = cursor.fetchone()
     software_skills_percentage = row[0]
     
     # Main query to get all director mentions with company info and tech background
     query = """
     SELECT 
-        director_name, 
+        identity_key, display_name, profile_slug,
         company_name, 
         filingdate, 
         source_excerpt, 
@@ -841,11 +841,11 @@ def fetch_data(conn):
         software_background,
         reason
     FROM 
-        director_mentions 
+        board_publication.public_mentions
         JOIN filings USING (cikcode, accessionnumber) 
         JOIN cik2name USING (cikcode) 
     ORDER BY 
-        director_name, company_name, filingdate
+        display_name, identity_key, company_name, filingdate
     """
     cursor.execute(query)
     all_data = cursor.fetchall()
@@ -853,14 +853,14 @@ def fetch_data(conn):
     # Query to get distinct directors with their tech scores for index page
     tech_score_query = """
     SELECT 
-        director_name,
+        identity_key,
         ROUND(100.0 * SUM(CASE WHEN software_background THEN 1 ELSE 0 END) / COUNT(*)) AS tech_score
     FROM 
-        director_mentions
-    GROUP BY 
-        director_name
-    ORDER BY 
-        director_name
+        board_publication.public_mentions
+    GROUP BY
+        identity_key
+    ORDER BY
+        identity_key
     """
     cursor.execute(tech_score_query)
     directors = cursor.fetchall()
@@ -908,40 +908,33 @@ def fetch_data(conn):
 
 
 def process_data(all_data):
-    """Process data into a format suitable for templates."""
-    # Structure: {director_name: {company_name: [mention1, mention2, ...]}}
-    director_profiles = {}
-    
-    for row in all_data:
-        director_name, company_name, filingdate, source_excerpt, document_url, software_background, reason = row
-        
-        if director_name not in director_profiles:
-            director_profiles[director_name] = {}
-            director_profiles[director_name]['tech_mentions'] = []
-            
-        if company_name not in director_profiles[director_name]:
-            director_profiles[director_name][company_name] = []
-            
-        # Add mention to company list
-        director_profiles[director_name][company_name].append({
-            'filingdate': filingdate,
-            'source_excerpt': source_excerpt,
-            'document_storage_url': document_url,
-            'software_background': software_background,
-            'reason': reason
+    """Group publication observations by stable identity, never display name."""
+    profiles = {}
+    for key, name, slug, company, date, excerpt, url, has_tech, reason in all_data:
+        profile = profiles.setdefault(key, {"name": name, "slug": slug,
+                                            "companies": {"tech_mentions": []}})
+        companies = profile["companies"]
+        companies.setdefault(company, []).append({
+            "filingdate": date, "source_excerpt": excerpt,
+            "document_storage_url": url, "software_background": has_tech,
+            "reason": reason,
         })
-        
-        # If this is a tech mention, add to tech_mentions for evidence
-        if software_background:
-            director_profiles[director_name]['tech_mentions'].append({
-                'company_name': company_name,
-                'filingdate': filingdate,
-                'source_excerpt': source_excerpt,
-                'document_storage_url': document_url,
-                'reason': reason
+        if has_tech:
+            companies["tech_mentions"].append({
+                "company_name": company, "filingdate": date, "source_excerpt": excerpt,
+                "document_storage_url": url, "reason": reason,
             })
-    
-    return director_profiles
+    return profiles
+
+
+def publication_url_map(profiles):
+    """Use reviewed canonical slugs and preserve established legacy URLs."""
+    legacy = [p["name"] for p in profiles.values() if not p["slug"]]
+    legacy_slugs = build_director_url_map(legacy)
+    urls = {key: p["slug"] or legacy_slugs[p["name"]] for key, p in profiles.items()}
+    if len(set(urls.values())) != len(urls):
+        raise ValueError("Reviewed director URL collides with another public profile")
+    return urls
 
 
 def generate_network_visualization(output_dir, conn):
@@ -972,7 +965,7 @@ def generate_website(output_dir, conn):
 
     # Create a dictionary to map director names to tech scores
     tech_scores = {director[0]: director[1] for director in directors}
-    director_url_map = build_director_url_map(director_profiles.keys())
+    director_url_map = publication_url_map(director_profiles)
 
     # Prepare progress metrics
     daily_progress_records = [
@@ -1019,11 +1012,11 @@ def generate_website(output_dir, conn):
     # Generate index page with tech scores
     director_list = [
         {
-            'name': director_name,
-            'url': director_url_map[director_name],
-            'tech_score': tech_scores.get(director_name, 0),
+            'name': director_profiles[key]['name'],
+            'url': director_url_map[key],
+            'tech_score': tech_scores.get(key, 0),
         } 
-        for director_name in sorted(director_profiles, key=director_sort_key)
+        for key in sorted(director_profiles, key=lambda k: (director_profiles[k]['name'], k))
     ]
     
     with open(os.path.join(output_dir, "index.html"), "w") as f:
@@ -1059,10 +1052,11 @@ def generate_website(output_dir, conn):
     }
     cleanup_stale_director_pages(output_dir, expected_director_filenames)
 
-    for director_name in sorted(director_profiles, key=director_sort_key):
-        companies = director_profiles[director_name]
-        url_safe_name = director_url_map[director_name]
-        tech_score = tech_scores.get(director_name, 0)
+    for key in director_profiles:
+        director_name = director_profiles[key]['name']
+        companies = director_profiles[key]['companies']
+        url_safe_name = director_url_map[key]
+        tech_score = tech_scores.get(key, 0)
         tech_score_class = (tech_score // 10) * 10  # Round down to nearest 10
         
         # Get tech mentions for this director
@@ -1101,6 +1095,7 @@ if __name__ == '__main__':
     board_stock_analysis.generate_stock_analysis(
         args.database_config,
         os.path.join(args.output_directory, "analysis.html"),
+        public_only=True,
     )
     
     # Close database connection

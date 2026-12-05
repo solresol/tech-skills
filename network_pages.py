@@ -177,14 +177,13 @@ def fetch_company_graph(conn):
     cursor.execute(
         """
         WITH cd AS (
-            SELECT DISTINCT cikcode, director_name
-              FROM company_directorships
-             WHERE director_name IS NOT NULL
+            SELECT DISTINCT cikcode, identity_key
+              FROM board_publication.public_mentions
         )
         SELECT c1.cikcode, c2.cikcode, COUNT(*) AS shared_directors
           FROM cd c1
           JOIN cd c2
-            ON c1.director_name = c2.director_name
+            ON c1.identity_key = c2.identity_key
            AND c1.cikcode < c2.cikcode
          GROUP BY c1.cikcode, c2.cikcode
         """
@@ -1008,9 +1007,8 @@ def director_centrality_features(conn):
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT DISTINCT cikcode, director_name
-          FROM company_directorships
-         WHERE director_name IS NOT NULL
+        SELECT DISTINCT cikcode, identity_key
+          FROM board_publication.public_mentions
         """
     )
     rows = cursor.fetchall()
@@ -1070,9 +1068,9 @@ def fetch_filing_price_boards(conn):
                p.filingdate,
                p.ticker,
                p.close_price,
-               array_agg(DISTINCT dm.director_name) AS directors
+               array_agg(DISTINCT dm.identity_key) AS directors
           FROM filing_prices p
-          JOIN director_mentions dm
+          JOIN board_publication.public_mentions dm
             ON dm.cikcode = p.cikcode
            AND dm.accessionnumber = p.accessionnumber
          WHERE p.ticker_rank = 1

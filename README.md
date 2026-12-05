@@ -338,3 +338,10 @@ To create a sandbox environment with a populated database you can run:
 ```
 
 This installs PostgreSQL, downloads the Python dependencies via `uv run uvbootstrap.py`, creates a local `techskills` database and user, writes a `db.conf` file (including a `[minified]` section used for generating sanitized dumps), and restores the latest minified dump from <http://datadumps.ifost.org.au/tech-skills/techskills.sql.gz>.
+
+
+### Reviewed director identities and publication
+
+Apply `board_publication.sql` with the board database owner after the base schema, before running the website generator. Keep reviewed identity assignments in the database only. Add a normalized name to `reviewed_names` to stop unassigned issuer records for that name from being published. Give each verified person a stable key; explicitly assign issuer CIKs only after reviewing the filings. Set publication eligibility and an explicit unique slug for each public identity. Review and retire any previous ambiguous URL at the web origin; a plain rsync does not remove it.
+
+The profile, score, directory and public network/analysis use the same eligible observation view. Source filings and extraction evidence are unchanged. The legacy whole-database public download is disabled whenever reviewed names exist; a new public export must be built from purpose-specific, filtered relations and verified before release.
