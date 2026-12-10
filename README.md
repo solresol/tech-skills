@@ -117,6 +117,19 @@ hourly check with no completed work stays quiet.
 Get company share price on the day of their filing, and compare it
 to the following year(s).
 
+Compare non-employee director remuneration and year-on-year pay changes with
+company share returns. Does the relationship differ between directors with
+technical and non-technical backgrounds? Match continuing directors at the
+same issuer across fiscal years using the DEF 14A compensation tables and
+existing background classifications. Keep unknown backgrounds separate; flag
+partial years, role changes and one-off awards. Analyse cash fees separately
+from grant-date stock and option values: fixed-share grants can rise in
+reported value without a change in the pay policy. Test whether prior returns
+are associated with subsequent changes in pay, and separately whether changes
+in pay are associated with future market-adjusted returns after disclosure.
+Use within-issuer comparisons where possible and treat results as associations,
+not causal estimates.
+
 Look at the quantity of text in a filing and see if it has any 
 relationship to the following year(s).
 
