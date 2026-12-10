@@ -12,6 +12,7 @@ import shutil
 import pgconnect
 import network_pages
 import board_stock_analysis
+import director_pay_analysis
 
 
 def create_output_directory(output_dir):
@@ -539,6 +540,10 @@ def setup_jinja_environment():
             <a class="feature-link-row" href="analysis.html">
                 <strong>Software Skills vs Stock Growth</strong>
                 <span>Distribution, regression, and sector-level exploratory results.</span>
+            </a>
+            <a class="feature-link-row" href="director-pay.html">
+                <strong>Director Pay and Share Prices</strong>
+                <span>Compare disclosed remuneration and subsequent price moves by sector and director background.</span>
             </a>
         </div>
     </div>
@@ -1098,5 +1103,7 @@ if __name__ == '__main__':
         public_only=True,
     )
     
+    director_pay_analysis.generate_director_pay_page(args.output_directory, conn)
+
     # Close database connection
     conn.close()
