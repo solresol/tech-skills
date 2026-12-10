@@ -31,24 +31,28 @@ WITH tickers AS (
     FROM filings
    WHERE form = 'DEF 14A' AND filingdate IS NOT NULL
    ORDER BY cikcode, filingdate, accessionnumber
-), counts AS (
-  SELECT a.cikcode, a.accessionnumber, a.filingdate, b.filingdate AS next_filing,
-         a.document_storage_url, coalesce(nullif(btrim(s.sector), ''), 'Unknown') AS sector,
-         (p1.close_price / p0.close_price - 1) * 100 AS change
+), starts AS MATERIALIZED (
+  SELECT a.*, t.ticker, p0.close_price AS first_close
     FROM annual a
     JOIN tickers t USING (cikcode)
     JOIN unique_tickers ut USING (ticker)
-    JOIN LATERAL (
-      SELECT b.filingdate FROM filings b
-       WHERE b.cikcode = a.cikcode AND b.form = 'DEF 14A'
-         AND b.filingdate - a.filingdate BETWEEN 300 AND 430
-       ORDER BY abs(b.filingdate - a.filingdate - 365), b.filingdate, b.accessionnumber LIMIT 1
-    ) b ON true
     JOIN stock_prices p0 ON p0.ticker = t.ticker AND p0.price_date = a.filingdate
-    JOIN stock_prices p1 ON p1.ticker = t.ticker AND p1.price_date = b.filingdate
-    LEFT JOIN ticker_sector s ON s.ticker = t.ticker
-   WHERE p0.close_price > 0 AND p1.close_price > 0 AND p0.close_price < 'Infinity'::numeric
-     AND p1.close_price < 'Infinity'::numeric
+    JOIN director_compensation dc ON dc.url = a.document_storage_url AND dc.processed
+   WHERE p0.close_price > 0 AND p0.close_price < 'Infinity'::numeric
+     AND EXISTS (SELECT 1 FROM director_details d WHERE d.url = dc.url AND d.compensation > 0)
+), partners AS MATERIALIZED (
+  SELECT DISTINCT ON (a.cikcode, a.filingdate) a.*, b.filingdate AS next_filing
+    FROM starts a
+    JOIN annual b ON b.cikcode = a.cikcode AND b.filingdate - a.filingdate BETWEEN 300 AND 430
+   ORDER BY a.cikcode, a.filingdate, abs(b.filingdate - a.filingdate - 365), b.filingdate, b.accessionnumber
+), counts AS (
+  SELECT a.cikcode, a.accessionnumber, a.filingdate, a.next_filing,
+         a.document_storage_url, coalesce(nullif(btrim(s.sector), ''), 'Unknown') AS sector,
+         (p1.close_price / a.first_close - 1) * 100 AS change
+    FROM partners a
+    JOIN stock_prices p1 ON p1.ticker = a.ticker AND p1.price_date = a.next_filing
+    LEFT JOIN ticker_sector s ON s.ticker = a.ticker
+   WHERE p1.close_price > 0 AND p1.close_price < 'Infinity'::numeric
 ), public_names AS (
   SELECT m.cikcode, m.accessionnumber,
          upper(regexp_replace(btrim(m.director_name), '[[:space:]]+', ' ', 'g')) AS name_key,
