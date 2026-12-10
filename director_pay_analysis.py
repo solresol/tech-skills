@@ -13,6 +13,12 @@ BANDS = (
     (200_000, 400_000, "$200k–$400k"),
     (400_000, float("inf"), "$400k and up"),
 )
+ALL_SECTOR_BANDS = BANDS[:3] + (
+    (200_000, 250_000, "$200k–$250k"),
+    (250_000, 300_000, "$250k–$300k"),
+    (300_000, 350_000, "$300k–$350k"),
+    (350_000, 400_000, "$350k–$400k"),
+) + BANDS[4:]
 BACKGROUNDS = ("Software background found", "No software background found", "Unclear")
 OUTPUT_NAME = "director-pay.html"
 
@@ -98,7 +104,7 @@ def summarize(rows):
     bins = defaultdict(list)
     for (sector, skill, issuer, _start, _end, change), fees in windows.items():
         mid = median(fees)
-        for lower, upper, label in BANDS:
+        for lower, upper, label in ALL_SECTOR_BANDS if sector == "all" else BANDS:
             if lower <= mid < upper:
                 bins[(sector, skill, label)].append((issuer, change))
                 break
@@ -120,6 +126,7 @@ def summarize(rows):
         period = [min(start_dates).year, max(end_dates).year]
     return {
         "bands": [label for _, _, label in BANDS],
+        "all_sector_bands": [label for _, _, label in ALL_SECTOR_BANDS],
         "backgrounds": ["All director backgrounds", *BACKGROUNDS],
         "data": result,
         "years": period,
@@ -178,7 +185,7 @@ main.pay { max-width: 64rem; margin: auto; padding: 1.2rem; color: #142b35; }
 <p>Pay is the model-extracted total disclosed in the starting annual proxy statement (DEF 14A), not its cash or equity breakdown. We use positive amounts for directors whose extracted roles indicate outside service, and include only unambiguously matched public directory records. Missing or zero pay is excluded because the old extraction cannot always distinguish them.</p>
 <p>For each issuer and window, directors in the selected group are represented by their median pay, so a large board does not multiply that issuer’s return. An issuer can still contribute more than one annual window. The price change uses the stored close on the starting filing date and the close on the DEF 14A date nearest one year later (300–430 days). Issuers with ambiguous ticker mappings and windows missing either close are excluded. Tickers and sectors are from the database today, not necessarily as of the filing date.</p>
 <p>These are stored closing prices, not dividend-adjusted or market-adjusted total returns. Pay was generally earned before disclosure, and the chart compares pay levels, not pay rises. Results can reflect issuer size, sector, imperfect identity or compensation extraction, and data coverage. They do not imply that a director or their remuneration caused a price move.</p>
-<p>Each published cell requires at least 10 distinct issuers. No company-level or director-level observations are published.</p>
+<p>Each published cell requires at least 10 distinct issuers. The all-sector view uses narrower bands between $200k and $400k; individual sectors use the wider band to support more comparisons. No company-level or director-level observations are published.</p>
 </details>
 </main>
 <script id="summary" type="application/json">__DATA__</script>
@@ -195,7 +202,7 @@ function render(){
  const results=document.getElementById('results'),bars=document.getElementById('bars');
  results.replaceChildren(); bars.replaceChildren();
  document.getElementById('message').textContent=Object.keys(points).length?'':'No pay band meets the '+summary.minimum+'-issuer minimum in this group.';
- for(const band of summary.bands){
+ for(const band of (sector.value==='all'?summary.all_sector_bands:summary.bands)){
  const p=points[band],tr=results.insertRow();
  const heading=document.createElement('th');heading.scope='row';heading.textContent=band;tr.append(heading);
  const change=p?(p.return>0?'+':'')+p.return.toFixed(1)+'%':'Not published';
