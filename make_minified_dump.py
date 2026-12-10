@@ -88,6 +88,7 @@ def main():
         "--no-owner",
         "--no-privileges",
         "--exclude-schema=board_publication",
+        "--exclude-schema=director_equity",
         "-h", src_host,
         "-p", str(src_port),
         "-U", src["user"],

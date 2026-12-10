@@ -20,6 +20,9 @@ else
     FAILED=1
 fi
 
+# Historical enrichment is bounded and never blocks the website build.
+run_step "director equity backfill (10 filings)" uv run extract_director_equity.py --limit 10 || FAILED=1
+
 weekday="$(date +%u)"
 if [ "${weekday}" -eq 7 ]; then
     log "Sunday detected; generating and uploading database dump"
